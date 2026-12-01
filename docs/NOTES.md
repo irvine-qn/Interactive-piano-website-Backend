@@ -48,7 +48,7 @@ Những gì **giữ nguyên** để không ảnh hưởng code Auth của Quỳn
 
 ### 1.2 Tất cả API nằm dưới `/api/v1` (2026-10-28)
 
-`src/app.js` mount mọi route dưới `/api/v1` (`/api/v1/piano`, `/api/v1/sheets`, `/api/v1/auth/...`). FE gọi qua axios với `baseURL = ${VITE_API_URL}/api/v1`. API mới cũng phải theo quy ước này (README mục 13).
+`src/app.js` mount mọi route dưới `/api/v1` (`/api/v1/piano`, `/api/v1/sheets`, `/api/v1/auth/...`). FE gọi qua axios với `baseURL = ${VITE_API_URL}/api/v1`. API mới cũng phải theo quy ước này (README mục 13). Router mới thì thêm vào mảng `API_ROUTERS` trong `src/app.js` (không gọi `app.use` riêng), để test tài liệu API thấy route đó.
 
 ### 1.3 Sheet đọc từ PostgreSQL (2026-10-29)
 
@@ -116,7 +116,7 @@ CI tự chạy lint và test (bước 4) trên mọi PR; các bước cần DB h
 3. Thử `GET /api/v1/piano`, `GET /api/v1/sheets`, `GET /api/v1/sheets/tags`, `GET /api/v1/sheets/fur-elise`.
 4. `npm run lint` và `npm test` (không cần DB). Có sửa sheets / uploads: `npm run uploads:smoke` (cần DB đang chạy, tự dọn dữ liệu thử).
 5. Có sửa Auth: chạy `scripts/auth-regression.mjs --compare` với baseline chụp trước khi sửa.
-6. Có thêm/đổi API: cập nhật README mục *Available API* và `docs/api.md`.
+6. Có thêm/đổi API: cập nhật `docs/openapi.yaml` (Swagger ở `/api/docs`), `docs/api.md` và README mục *Available API*. Quên `openapi.yaml` thì `npm test` (và CI) báo lỗi.
 
 ## 7. Việc còn mở
 

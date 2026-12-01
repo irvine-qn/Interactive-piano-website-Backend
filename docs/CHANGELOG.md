@@ -5,6 +5,15 @@ Mục **Cần làm sau khi pull** là các lệnh phải chạy trên máy của
 
 ---
 
+## 2026-12-01 – Tài liệu API Swagger (OpenAPI)
+
+- **Swagger UI** ở `/api/docs` (production: `https://api.fiano.date/api/docs`), bản JSON ở `/api/docs/openapi.json`. Nguồn: `docs/openapi.yaml` (OpenAPI 3.1, 29 thao tác = 28 route + `GET /`).
+- **Thư viện mới:** `swagger-ui-express`, `yaml`.
+- **Test mới** `src/lib/openapi.test.js`: route trong code và `openapi.yaml` phải khớp nhau, mức xác thực khớp `requireAuth` / `optionalAuth`, mọi `$ref` và tham số đường dẫn hợp lệ.
+- `src/app.js` gom các router vào `API_ROUTERS` (thứ tự mount giữ nguyên) để test đọc được.
+
+**Cần làm sau khi pull:** `npm install`. Thêm hoặc đổi API thì sửa cả `docs/openapi.yaml` và `docs/api.md`.
+
 ## 2026-12-01 – Header bảo mật (helmet) và cập nhật thư viện
 
 - **Thư viện mới:** `helmet`. Mọi response có header bảo mật chuẩn (`X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `X-Frame-Options`...) và không còn `X-Powered-By: Express`. `Cross-Origin-Resource-Policy` đặt `cross-origin` để trang FE (domain khác) vẫn hiện được ảnh hồ sơ. Test: `src/app.test.js`.
