@@ -100,13 +100,16 @@ Mỗi nốt: `{ midi, name, time, duration, velocity, hand }`.
 
 ## 5. Production (Railway + Neon)
 
-- **Merge vào `main` là deploy.** Railway build lại và chạy `npm run db:deploy` (pre-deploy) trên **DB thật ở Neon**. Migration mới phải chạy thử ở local trước; migration lỗi thì bản mới không được deploy.
+- **Merge vào `main` là deploy.** Railway build lại và chạy `npm run db:deploy` (pre-deploy) trên **DB thật ở Neon**. Migration mới phải chạy thử ở local trước; migration lỗi thì bản mới không được deploy. Tự deploy chỉ chạy khi Railway App đã được cài trên tài khoản GitHub `irvine-qn` (chủ repo cài); chưa có thì phải bấm Redeploy trên Railway.
+- **CI** (`.github/workflows/ci.yml`): mỗi PR và mỗi lần push vào `develop` / `main` chạy `npm ci`, `npm run lint`, `npm test` trên GitHub Actions (Node 24). PR có dấu ❌ thì sửa trước khi merge. Bật "Wait for CI" trên Railway để chỉ deploy commit đã qua CI.
 - **Không chạy `db:migrate`, `migrate reset` hay script thử (`uploads:smoke`, `auth-regression`) với `DATABASE_URL` của Neon.** Cần thao tác trên Neon thì đặt biến tạm trong một cửa sổ terminal, làm xong xoá ngay; đừng sửa `.env`.
 - **Biến môi trường production chỉ đặt trên dashboard Railway**, không commit. Railway (Railpack) **tự đặt `NODE_ENV=production`**, nên production bắt buộc có `CORS_ORIGIN` và `RESEND_API_KEY` (hoặc `SMTP_HOST`), nếu không server dừng ngay lúc khởi động. Cần `TRUST_PROXY=1` để rate limit tính theo từng người dùng.
 - `DATABASE_URL` trên Railway dùng kết nối **direct** của Neon (host không có `-pooler`): `prisma migrate` cần kết nối direct, và app chỉ chạy 1 instance.
 - **Neon Free tính theo giờ DB chạy** (100 CU-giờ/tháng, DB tự ngủ sau 5 phút). Đừng cài cron ping giữ DB thức: hết quota thì DB bị ngưng tới tháng sau.
 
 ## 6. Kiểm tra trước khi tạo PR
+
+CI tự chạy lint và test (bước 4) trên mọi PR; các bước cần DB hoặc server dưới đây vẫn làm ở máy.
 
 1. `npx prisma migrate status` → `Database schema is up to date!`
 2. `npm start`, mở `http://localhost:5000` → `{ "message": "Piano Backend is running!" }`
@@ -121,4 +124,4 @@ Mỗi nốt: `{ midi, name, time, duration, velocity, hand }`.
 - **Ảnh hồ sơ:** đang tạm lưu trong PostgreSQL (`user_images`), client chỉ dùng URL. Khi deploy chuyển sang Cloud.
 - **Bài đã lưu của người dùng**: chưa phân công.
 - **Auth còn thiếu:** `POST /auth/google` (cần Google Client ID); thu hồi token đăng nhập sau khi đổi mật khẩu (AU-06); rate limit cho upload, `view`, `practice-sessions` (AU-03).
-- **Kết quả đánh giá code (2026-11-07):** AU-01 → AU-17 trong `TASK_DECOMPOSITION.md` (repo FrontEnd). Giới hạn CORS đã có (`CORS_ORIGIN`, 2026-11-26, một phần AU-05). **Còn thiếu hạn mức upload (AU-04)**: web đã chạy công khai thì nên làm sớm. Rate limit mới có cho `/auth/*` (AU-03 làm một phần).
+- **Kết quả đánh giá code (2026-11-07):** AU-01 → AU-17 trong `TASK_DECOMPOSITION.md` (repo FrontEnd). Giới hạn CORS (`CORS_ORIGIN`, 2026-11-26) và header bảo mật `helmet` (2026-12-01) đã có, một phần AU-05. Đổi cấu hình `helmet` thì giữ `crossOriginResourcePolicy: cross-origin`, nếu không ảnh hồ sơ không hiện trên `fiano.date` (có test ở `src/app.test.js`). **Còn thiếu hạn mức upload (AU-04)**: web đã chạy công khai thì nên làm sớm. Rate limit mới có cho `/auth/*` (AU-03 làm một phần).
