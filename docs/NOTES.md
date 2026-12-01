@@ -100,13 +100,16 @@ Mỗi nốt: `{ midi, name, time, duration, velocity, hand }`.
 
 ## 5. Production (Railway + Neon)
 
-- **Merge vào `main` là deploy.** Railway build lại và chạy `npm run db:deploy` (pre-deploy) trên **DB thật ở Neon**. Migration mới phải chạy thử ở local trước; migration lỗi thì bản mới không được deploy.
+- **Merge vào `main` là deploy.** Railway build lại và chạy `npm run db:deploy` (pre-deploy) trên **DB thật ở Neon**. Migration mới phải chạy thử ở local trước; migration lỗi thì bản mới không được deploy. Tự deploy chỉ chạy khi Railway App đã được cài trên tài khoản GitHub `irvine-qn` (chủ repo cài); chưa có thì phải bấm Redeploy trên Railway.
+- **CI** (`.github/workflows/ci.yml`): mỗi PR và mỗi lần push vào `develop` / `main` chạy `npm ci`, `npm run lint`, `npm test` trên GitHub Actions (Node 24). PR có dấu ❌ thì sửa trước khi merge. Bật "Wait for CI" trên Railway để chỉ deploy commit đã qua CI.
 - **Không chạy `db:migrate`, `migrate reset` hay script thử (`uploads:smoke`, `auth-regression`) với `DATABASE_URL` của Neon.** Cần thao tác trên Neon thì đặt biến tạm trong một cửa sổ terminal, làm xong xoá ngay; đừng sửa `.env`.
 - **Biến môi trường production chỉ đặt trên dashboard Railway**, không commit. Railway (Railpack) **tự đặt `NODE_ENV=production`**, nên production bắt buộc có `CORS_ORIGIN` và `RESEND_API_KEY` (hoặc `SMTP_HOST`), nếu không server dừng ngay lúc khởi động. Cần `TRUST_PROXY=1` để rate limit tính theo từng người dùng.
 - `DATABASE_URL` trên Railway dùng kết nối **direct** của Neon (host không có `-pooler`): `prisma migrate` cần kết nối direct, và app chỉ chạy 1 instance.
 - **Neon Free tính theo giờ DB chạy** (100 CU-giờ/tháng, DB tự ngủ sau 5 phút). Đừng cài cron ping giữ DB thức: hết quota thì DB bị ngưng tới tháng sau.
 
 ## 6. Kiểm tra trước khi tạo PR
+
+CI tự chạy lint và test (bước 4) trên mọi PR; các bước cần DB hoặc server dưới đây vẫn làm ở máy.
 
 1. `npx prisma migrate status` → `Database schema is up to date!`
 2. `npm start`, mở `http://localhost:5000` → `{ "message": "Piano Backend is running!" }`

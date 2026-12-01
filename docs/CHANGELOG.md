@@ -5,6 +5,12 @@ Mục **Cần làm sau khi pull** là các lệnh phải chạy trên máy của
 
 ---
 
+## 2026-12-01 – CI bằng GitHub Actions
+
+- Thêm `.github/workflows/ci.yml`: mỗi PR và mỗi lần push vào `develop` / `main` chạy `npm ci`, `npm run lint`, `npm test` (Node 24). Kết quả hiện ở tab **Actions** và trên PR.
+
+**Cần làm sau khi pull:** không có.
+
 ## 2026-11-26 – Chuẩn bị deploy (Railway + Neon)
 
 - **Gửi email qua Resend:** `src/lib/mailer.js` có thêm cách gửi qua HTTP API của Resend (`RESEND_API_KEY`), ưu tiên hơn SMTP. Railway gói Hobby chặn cổng SMTP nên production dùng Resend. Cách gửi SMTP cũ và in ra console khi chạy local giữ nguyên.
