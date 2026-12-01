@@ -1,0 +1,1106 @@
+# Tài liệu API theo chuẩn OpenAPI 3.1, hiển thị bằng Swagger UI tại /api/docs (src/app.js).
+# Bản mô tả chi tiết bằng tiếng Việt: docs/api.md. Thêm / đổi route thì sửa cả hai file;
+# test src/lib/openapi.test.js báo lỗi nếu route trong code và file này không khớp.
+openapi: 3.1.0
+info:
+  title: Fiano API
+  version: 1.0.0
+  description: |
+    REST API of **Fiano**, an interactive piano web app: sheet library, practice workspace,
+    MIDI upload and user profiles.
+
+    - All responses are JSON unless stated otherwise. Errors use `{ "error": { "code", "message", "details?" } }`.
+    - **Auth:** send `Authorization: Bearer <accessToken>` (from register / login). Click **Authorize** above to set it.
+      Endpoints marked with an optional lock work for guests too; with a valid token they return per-user fields
+      (`likedByMe`, `isMine`) and let uploaders see their own `PRIVATE` sheets.
+    - **Rate limit:** every `/auth/*` route allows 20 requests per 15 minutes per IP (`429 TOO_MANY_REQUESTS`).
+    - `PRIVATE` sheets of other users always return `404 SHEET_NOT_FOUND`, so their existence is not revealed.
+  license:
+    name: ISC
+    identifier: ISC
+# Mặc định mọi thao tác cần token; thao tác công khai ghi `security: []`, tuỳ chọn ghi `[{}, { bearerAuth: [] }]`
+security:
+  - bearerAuth: []
+servers:
+  - url: https://api.fiano.date/api/v1
+    description: Production
+  - url: http://localhost:5000/api/v1
+    description: Local development
+tags:
+  - name: Auth
+    description: Register, login, email verification and password reset
+  - name: Users
+    description: Current user, profile and profile images
+  - name: Piano
+    description: Keyboard configuration used by Home and Workspace
+  - name: Sheets
+    description: Sheet library, sheet details, score, views, likes and practice history
+  - name: Uploads
+    description: MIDI upload and management of the user's own sheets
+  - name: Health
+    description: Server status
+
+paths:
+  /:
+    servers:
+      - url: https://api.fiano.date
+      - url: http://localhost:5000
+    get:
+      operationId: getHealth
+      tags: [Health]
+      summary: Server status
+      security: []
+      responses:
+        "200":
+          description: Server is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Piano Backend is running! }
+
+  # ---------------------------------------------------------------- Auth
+  /auth/register:
+    post:
+      operationId: register
+      tags: [Auth]
+      summary: Register a new account
+      description: Sends a verification email after the account is created (a mail failure does not fail the registration).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName, username, email, password]
+              properties:
+                displayName: { type: string, maxLength: 100, example: Nguyen Van A }
+                username: { type: string, maxLength: 50, pattern: "^[a-z0-9]+$", example: nguyenvana }
+                email: { type: string, format: email, maxLength: 255, example: a@example.com }
+                password: { $ref: "#/components/schemas/Password" }
+      responses:
+        "201":
+          description: Account created and logged in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "400": { $ref: "#/components/responses/InvalidJson" }
+        "409":
+          description: "`USERNAME_TAKEN` or `EMAIL_TAKEN`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Log in with username or email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, password]
+              properties:
+                identifier: { type: string, description: Username or email (case-insensitive), example: nguyenvana }
+                password: { type: string, example: Passw0rdx }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "400": { $ref: "#/components/responses/InvalidJson" }
+        "401":
+          description: "`INVALID_CREDENTIALS`: wrong username/email or password (same message for both)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      tags: [Auth]
+      summary: Email a password reset link
+      description: |
+        Returns the same message whether or not the email is registered. The link
+        (`<APP_URL>/reset-password?token=…`) is valid for 30 minutes and can be used once.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: Request accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+              example: { message: "If this email is registered, a password reset link has been sent." }
+        "403":
+          description: "`EMAIL_NOT_VERIFIED`: the account exists but its email is not verified"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/reset-password:
+    post:
+      operationId: resetPassword
+      tags: [Auth]
+      summary: Set a new password with the token from the email
+      description: Login tokens issued before the reset stay valid until they expire.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { $ref: "#/components/schemas/Password" }
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "400": { $ref: "#/components/responses/InvalidToken" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/verify-email:
+    post:
+      operationId: verifyEmail
+      tags: [Auth]
+      summary: Verify the email with the token from the email
+      description: The verification link is valid for 24 hours and can be used once.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "400": { $ref: "#/components/responses/InvalidToken" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/verify-email/resend:
+    post:
+      operationId: resendVerificationEmail
+      tags: [Auth]
+      summary: Send a new verification email
+      responses:
+        "200":
+          description: Email sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/UserNotFound" }
+        "409":
+          description: "`ALREADY_VERIFIED`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  # ---------------------------------------------------------------- Users
+  /users/me:
+    get:
+      operationId: getMe
+      tags: [Users]
+      summary: Current user
+      responses:
+        "200":
+          description: The logged-in user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /users/profile:
+    put:
+      operationId: updateProfile
+      tags: [Users]
+      summary: Update the profile
+      description: Only the fields below are read. Missing fields keep their value; an empty string clears it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                displayName: { type: string, maxLength: 100 }
+                bio: { type: string, maxLength: 160 }
+                city: { type: string, maxLength: 100 }
+                country: { type: string, maxLength: 100 }
+                instagram: { type: string, maxLength: 30, description: "Letters, digits, `.` and `_`; a leading `@` is accepted" }
+                level: { type: string, enum: [BEGINNER, INTERMEDIATE, ADVANCED, PROFESSIONAL] }
+                favoriteGenres: { type: array, maxItems: 10, items: { type: string, maxLength: 50 } }
+                favoriteArtists: { type: array, maxItems: 10, items: { type: string, maxLength: 50 } }
+                showPracticeStats: { type: boolean }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/InvalidJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /users/profile/images/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/ImageKind"
+    put:
+      operationId: uploadProfileImage
+      tags: [Users]
+      summary: Upload the avatar or background image
+      description: Max 5 MB. Converted to WebP (avatar 512×512 crop, background up to 1600 px wide).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Updated user (`avatarUrl` / `backgroundUrl` is a relative path with a version query)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/UploadError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/ImageNotFound" }
+        "413": { $ref: "#/components/responses/FileTooLarge" }
+        "415":
+          description: "`UNSUPPORTED_IMAGE`: the file is not a readable image"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      operationId: deleteProfileImage
+      tags: [Users]
+      summary: Remove the avatar or background image
+      responses:
+        "200":
+          description: Updated user with that image URL set to `null`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/ImageNotFound" }
+
+  /users/{id}/images/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+      - $ref: "#/components/parameters/ImageKind"
+    get:
+      operationId: getProfileImage
+      tags: [Users]
+      summary: Get a profile image
+      description: "Cached for one year (`Cache-Control: immutable`); URLs change when the image changes."
+      security: []
+      responses:
+        "200":
+          description: WebP image
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/ImageNotFound" }
+
+  /users/me/sheets:
+    get:
+      operationId: listMySheets
+      tags: [Uploads]
+      summary: Sheets I uploaded (PUBLIC and PRIVATE)
+      parameters:
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Difficulty"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/SortNewest"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200": { $ref: "#/components/responses/SheetPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /users/{id}/sheets:
+    get:
+      operationId: listUserSheets
+      tags: [Uploads]
+      summary: PUBLIC sheets uploaded by a user (profile page)
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Difficulty"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/SortNewest"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200": { $ref: "#/components/responses/SheetPage" }
+        "404": { $ref: "#/components/responses/UserNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  # ---------------------------------------------------------------- Piano
+  /piano:
+    get:
+      operationId: getPianoConfig
+      tags: [Piano]
+      summary: Piano configuration and keyboard maps
+      security: []
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PianoConfig" }
+
+  /frequencies:
+    get:
+      operationId: getFrequencies
+      tags: [Piano]
+      summary: Frequency (Hz) of every note name
+      security: []
+      responses:
+        "200":
+          description: Map of note name to frequency
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: { type: number }
+              example: { C1: 32.7, "C#1": 34.6 }
+
+  # ---------------------------------------------------------------- Sheets
+  /sheets:
+    get:
+      operationId: listSheets
+      tags: [Sheets]
+      summary: List PUBLIC sheets (Library)
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Difficulty"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200": { $ref: "#/components/responses/SheetPage" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    post:
+      operationId: createSheet
+      tags: [Uploads]
+      summary: Create a sheet from a MIDI file
+      description: |
+        Saves the sheet and the original MIDI file in one transaction. The `id` is a slug of the title
+        (Vietnamese accents removed; `-2`, `-3`… on collision; `tags` becomes `tags-2`).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, title, difficulty]
+              properties:
+                file: { $ref: "#/components/schemas/MidiFile" }
+                title: { type: string, minLength: 1, maxLength: 100 }
+                composer: { type: string, maxLength: 100, description: "Empty becomes `Unknown`" }
+                difficulty: { $ref: "#/components/schemas/Difficulty" }
+                tags:
+                  type: array
+                  maxItems: 3
+                  items: { type: string, minLength: 1, maxLength: 30 }
+                  description: Send several `tags` fields. Existing Library spellings are reused (`pop` → `Pop`).
+                coverColor: { $ref: "#/components/schemas/CoverColor" }
+                visibility: { type: string, enum: [PUBLIC, PRIVATE], default: PRIVATE }
+                tracks: { $ref: "#/components/schemas/TrackSelection" }
+            encoding:
+              tags: { style: form, explode: true }
+      responses:
+        "201":
+          description: Created sheet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sheet" }
+        "400": { $ref: "#/components/responses/UploadError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "`SHEET_ID_TAKEN`: could not reserve an id (very rare); retry"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/FileTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedFile" }
+        "422": { $ref: "#/components/responses/MidiError" }
+
+  /sheets/tags:
+    get:
+      operationId: listTags
+      tags: [Sheets]
+      summary: Tags of PUBLIC sheets with counts
+      security: []
+      responses:
+        "200":
+          description: Tags sorted by count (desc), then name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string, example: Contemporary Classical }
+                        count: { type: integer, example: 3 }
+
+  /sheets/liked:
+    get:
+      operationId: listLikedSheets
+      tags: [Sheets]
+      summary: Sheets the user liked
+      parameters:
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Difficulty"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200": { $ref: "#/components/responses/SheetPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /sheets/practice-history:
+    get:
+      operationId: listPracticeHistory
+      tags: [Sheets]
+      summary: The user's practice sessions, newest first
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        sheetId: { type: string, example: fur-elise }
+                        title: { type: string }
+                        composer: { type: string }
+                        coverColor: { $ref: "#/components/schemas/CoverColor" }
+                        noteCount: { type: integer }
+                        durationSec: { type: integer }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /sheets/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SheetId"
+    get:
+      operationId: getSheet
+      tags: [Sheets]
+      summary: Sheet details with notes and chords
+      security: [{}, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Sheet with `notes` and `chords` (used by Workspace)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SheetDetail" }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+    patch:
+      operationId: updateSheet
+      tags: [Uploads]
+      summary: Edit my sheet's details
+      description: Only the uploader. Notes, file and `id` cannot change. Unknown fields return `422` with `details.field`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 1, maxLength: 100 }
+                composer: { type: string, maxLength: 100 }
+                difficulty: { $ref: "#/components/schemas/Difficulty" }
+                tags: { type: array, maxItems: 3, items: { type: string, minLength: 1, maxLength: 30 } }
+                coverColor: { $ref: "#/components/schemas/CoverColor" }
+                visibility: { type: string, enum: [PUBLIC, PRIVATE] }
+            example: { title: Golden Hour (Piano), visibility: PUBLIC }
+      responses:
+        "200":
+          description: Updated sheet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sheet" }
+        "400": { $ref: "#/components/responses/InvalidJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      operationId: deleteSheet
+      tags: [Uploads]
+      summary: Delete my sheet
+      description: Only the uploader. Also deletes the original MIDI file and the sheet's likes.
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+
+  /sheets/{id}/score:
+    parameters:
+      - $ref: "#/components/parameters/SheetId"
+    get:
+      operationId: getSheetScore
+      tags: [Sheets]
+      summary: Sheet music layout (measures on treble and bass staves)
+      description: Computed on every request, not stored.
+      security: [{}, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Score
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Score" }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+
+  /sheets/{id}/view:
+    parameters:
+      - $ref: "#/components/parameters/SheetId"
+    post:
+      operationId: addSheetView
+      tags: [Sheets]
+      summary: Add one view
+      security: [{}, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: New view count
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  views: { type: integer, example: 8 }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+
+  /sheets/{id}/like:
+    parameters:
+      - $ref: "#/components/parameters/SheetId"
+    post:
+      operationId: toggleSheetLike
+      tags: [Sheets]
+      summary: Like or unlike (toggle)
+      responses:
+        "200":
+          description: New state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  liked: { type: boolean }
+                  likes: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+
+  /sheets/{id}/practice-sessions:
+    parameters:
+      - $ref: "#/components/parameters/SheetId"
+    post:
+      operationId: createPracticeSession
+      tags: [Sheets]
+      summary: Save one practice session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [noteCount, durationSec]
+              properties:
+                noteCount: { type: integer, minimum: 5, maximum: 1000000, description: Keys pressed (sessions under 5 are not saved) }
+                durationSec: { type: integer, minimum: 0, maximum: 86400, description: Active playing time }
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  noteCount: { type: integer }
+                  durationSec: { type: integer }
+        "400": { $ref: "#/components/responses/InvalidJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/SheetNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  # ---------------------------------------------------------------- Uploads
+  /uploads/midi/analyze:
+    post:
+      operationId: analyzeMidi
+      tags: [Uploads]
+      summary: Analyse a MIDI file before creating a sheet (nothing is saved)
+      description: Call again when the user changes the track selection to recompute note count, duration, difficulty and warnings.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { $ref: "#/components/schemas/MidiFile" }
+                tracks: { $ref: "#/components/schemas/TrackSelection" }
+      responses:
+        "200":
+          description: Analysis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MidiAnalysis" }
+        "400": { $ref: "#/components/responses/UploadError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/FileTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedFile" }
+        "422": { $ref: "#/components/responses/MidiError" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The `accessToken` from `/auth/register` or `/auth/login` (valid for `JWT_EXPIRES_IN`, 7 days in production).
+
+  parameters:
+    SheetId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, example: fur-elise }
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, example: 1 }
+    ImageKind:
+      name: kind
+      in: path
+      required: true
+      schema: { type: string, enum: [avatar, background] }
+    Q:
+      name: q
+      in: query
+      description: Search title or composer (case-insensitive)
+      schema: { type: string }
+    Difficulty:
+      name: difficulty
+      in: query
+      schema: { $ref: "#/components/schemas/Difficulty" }
+    Tag:
+      name: tag
+      in: query
+      description: Exact tag name from `/sheets/tags`
+      schema: { type: string }
+    Sort:
+      name: sort
+      in: query
+      schema: { type: string, enum: [popular, likes, newest, title], default: popular }
+    SortNewest:
+      name: sort
+      in: query
+      schema: { type: string, enum: [popular, likes, newest, title], default: newest }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      description: Values above 50 are treated as 50
+      schema: { type: integer, minimum: 1, default: 8 }
+
+  responses:
+    InvalidJson:
+      description: "`INVALID_JSON`: the body is not valid JSON"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    InvalidToken:
+      description: "`INVALID_TOKEN`: the link is wrong, already used or expired"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: "`UNAUTHORIZED`: missing or invalid token, or the account no longer exists"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UserNotFound:
+      description: "`USER_NOT_FOUND`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    SheetNotFound:
+      description: "`SHEET_NOT_FOUND`: the sheet does not exist or is another user's PRIVATE sheet"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: SHEET_NOT_FOUND, message: 'Sheet "nope" not found' } }
+    ImageNotFound:
+      description: "`IMAGE_NOT_FOUND`: no such image, or `kind` is not avatar/background"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationFailed:
+      description: "`VALIDATION_FAILED`: invalid input. `POST /sheets` and `PATCH /sheets/{id}` add `details.field`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: VALIDATION_FAILED, message: Give your sheet a title., details: { field: title } } }
+    TooManyRequests:
+      description: "`TOO_MANY_REQUESTS`: more than 20 requests in 15 minutes from this IP on this auth route"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UploadError:
+      description: "`FILE_REQUIRED`, `UNEXPECTED_FILE` (several files or a field other than `file`) or `INVALID_UPLOAD` (broken multipart)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    FileTooLarge:
+      description: "`FILE_TOO_LARGE`: MIDI over 1 MB, image over 5 MB"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedFile:
+      description: "`UNSUPPORTED_FILE`: not a MIDI file (extension or missing `MThd` header)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    MidiError:
+      description: "`INVALID_MIDI`, `INVALID_TRACKS`, `NO_NOTES`, `MIDI_TOO_LARGE` (over 20,000 notes or 20 minutes) or `VALIDATION_FAILED`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    SheetPage:
+      description: One page of sheets
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { type: array, items: { $ref: "#/components/schemas/Sheet" } }
+              meta: { $ref: "#/components/schemas/PageMeta" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: SHEET_NOT_FOUND }
+            message: { type: string, description: "Human-readable, shown in the UI" }
+            details: { type: object, description: 'Extra data, e.g. `{ "field": "title" }`' }
+    Message:
+      type: object
+      properties:
+        message: { type: string }
+    Password:
+      type: string
+      minLength: 8
+      description: At least 8 characters with one uppercase letter and one digit
+      example: Passw0rdx
+    Difficulty:
+      type: string
+      enum: [EASY, MEDIUM, HARD, EXPERT]
+    CoverColor:
+      type: string
+      enum: [yellow, pink, mint, lavender]
+    MidiFile:
+      type: string
+      format: binary
+      description: "`.mid` / `.midi`, max 1 MB"
+    TrackSelection:
+      type: string
+      description: Selected track indexes, e.g. `0,1` (or several `tracks` fields). Omit to use the suggested tracks.
+      example: "0,1"
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        pageSize: { type: integer, example: 8 }
+        total: { type: integer, example: 9 }
+        totalPages: { type: integer, example: 2 }
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        username: { type: string, example: nguyenvana }
+        email: { type: string, format: email }
+        displayName: { type: [string, "null"] }
+        role: { type: string, example: user }
+        isVerified: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        bio: { type: [string, "null"] }
+        city: { type: [string, "null"] }
+        country: { type: [string, "null"] }
+        instagram: { type: [string, "null"] }
+        level: { type: [string, "null"], enum: [BEGINNER, INTERMEDIATE, ADVANCED, PROFESSIONAL, null] }
+        favoriteGenres: { type: array, items: { type: string } }
+        favoriteArtists: { type: array, items: { type: string } }
+        showPracticeStats: { type: boolean }
+        avatarUrl: { type: [string, "null"], example: /api/v1/users/1/images/avatar?v=1793987459244 }
+        backgroundUrl: { type: [string, "null"] }
+    AuthSession:
+      type: object
+      properties:
+        accessToken: { type: string, description: JWT }
+        user: { $ref: "#/components/schemas/User" }
+    Sheet:
+      type: object
+      properties:
+        id: { type: string, example: flower-dance }
+        title: { type: string, example: Flower Dance }
+        subtitle: { type: [string, "null"] }
+        composer: { type: string, example: DJ Okawari }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        tags: { type: array, items: { type: string }, example: [Nu-jazz] }
+        bpm: { type: number, description: Original tempo, example: 100 }
+        timeSignature: { type: array, items: { type: integer }, minItems: 2, maxItems: 2, example: [4, 4] }
+        keySignature: { type: [string, "null"], example: D major }
+        durationSec: { type: integer, example: 255 }
+        noteCount: { type: integer, example: 2118 }
+        views: { type: integer }
+        likes: { type: integer }
+        coverColor: { $ref: "#/components/schemas/CoverColor" }
+        createdAt: { type: string, format: date-time }
+        likedByMe: { type: boolean }
+        visibility: { type: string, enum: [PUBLIC, PRIVATE] }
+        uploaderId: { type: [integer, "null"], description: "`null` = sample sheet" }
+        uploader:
+          type: [object, "null"]
+          properties:
+            id: { type: integer }
+            displayName: { type: string }
+        isMine: { type: boolean }
+    Note:
+      type: object
+      properties:
+        midi: { type: integer, example: 76 }
+        name: { type: string, description: "Sharp spelling, e.g. `C4`, `F#3`", example: E5 }
+        time: { type: number, description: Seconds at the original tempo, example: 1 }
+        duration: { type: number, example: 0.2365 }
+        velocity: { type: number, example: 0.5039 }
+        hand: { type: string, enum: [left, right] }
+    Chord:
+      type: object
+      description: Notes starting within 30 ms of each other
+      properties:
+        index: { type: integer }
+        time: { type: number }
+        octaves:
+          type: object
+          description: Zone positions while playing this chord
+          properties:
+            left: { type: integer }
+            right: { type: integer }
+        zoneMoves:
+          type: object
+          description: Octaves each zone moves from the previous chord
+          properties:
+            left: { type: integer }
+            right: { type: integer }
+        notes:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              hand: { type: string, enum: [left, right] }
+              midi: { type: integer }
+              duration: { type: number }
+              velocity: { type: number }
+              required: { type: boolean, description: Must be pressed in Play mode (max 4 per chord) }
+              shortcut: { type: [string, "null"], description: Computer key for a required note }
+    SheetDetail:
+      allOf:
+        - $ref: "#/components/schemas/Sheet"
+        - type: object
+          properties:
+            notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
+            chords: { type: array, items: { $ref: "#/components/schemas/Chord" } }
+    StaffEvent:
+      type: object
+      properties:
+        slot: { type: integer, description: "Position in the measure, in sixteenth notes" }
+        length: { type: integer, description: Length in sixteenth notes }
+        duration: { type: string, enum: [w, hd, h, qd, q, 8d, "8", "16"] }
+        isRest: { type: boolean }
+        tieToNext: { type: boolean }
+        notes:
+          type: array
+          items:
+            type: object
+            properties:
+              midi: { type: integer }
+              name: { type: string }
+              key: { type: string, description: VexFlow key in the key signature, example: e/5 }
+              accidental: { type: [string, "null"], enum: ["#", b, n, null] }
+              staffStep: { type: integer, description: Lines and spaces from the middle line }
+    Score:
+      type: object
+      properties:
+        beats: { type: integer, example: 3 }
+        beatUnit: { type: integer, example: 4 }
+        keySignature: { type: string, example: C }
+        slotsPerMeasure: { type: integer, example: 12 }
+        measureSeconds: { type: number, example: 1.5 }
+        measures:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              treble: { type: array, items: { $ref: "#/components/schemas/StaffEvent" } }
+              bass: { type: array, items: { $ref: "#/components/schemas/StaffEvent" } }
+    MidiAnalysis:
+      type: object
+      properties:
+        fileName: { type: string, example: fur-elise.mid }
+        suggestedTitle: { type: string, example: Fur Elise }
+        suggestedDifficulty: { $ref: "#/components/schemas/Difficulty" }
+        bpm: { type: number }
+        timeSignature: { type: array, items: { type: integer } }
+        keySignature: { type: [string, "null"] }
+        durationSec: { type: integer }
+        noteCount: { type: integer }
+        tracks:
+          type: array
+          description: Tracks that contain notes
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              name: { type: string }
+              instrument: { type: [string, "null"] }
+              program: { type: integer }
+              isPiano: { type: boolean }
+              isPercussion: { type: boolean }
+              noteCount: { type: integer }
+              minNote: { type: string }
+              maxNote: { type: string }
+              suggested: { type: boolean }
+        suggestedTracks: { type: array, items: { type: integer } }
+        selectedTracks: { type: array, items: { type: integer } }
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string, enum: [OUT_OF_RANGE_NOTES, ZERO_LENGTH_NOTES, TEMPO_CHANGES, NO_PIANO_TRACK] }
+              count: { type: integer }
+              message: { type: string }
+    PianoConfig:
+      type: object
+      properties:
+        minBpm: { type: integer, example: 30 }
+        maxBpm: { type: integer, example: 240 }
+        defaultBpm: { type: integer, example: 120 }
+        minMidiNote: { type: integer, example: 24 }
+        maxMidiNote: { type: integer, example: 96 }
+        notes:
+          type: array
+          items:
+            type: object
+            properties:
+              midi: { type: integer }
+              name: { type: string }
+              frequency: { type: number }
+              keyboardKey: { type: [string, "null"] }
+        practiceKeys:
+          type: object
+          properties:
+            zones:
+              type: object
+              description: "`left` = Zone 1, `right` = Zone 2"
+              properties:
+                left: { type: array, items: { $ref: "#/components/schemas/ZoneKey" } }
+                right: { type: array, items: { $ref: "#/components/schemas/ZoneKey" } }
+            chordKeys:
+              type: object
+              properties:
+                left: { type: array, items: { $ref: "#/components/schemas/ChordKey" } }
+                right: { type: array, items: { $ref: "#/components/schemas/ChordKey" } }
+            octaveRange:
+              type: object
+              properties:
+                min: { type: integer }
+                max: { type: integer }
+    ZoneKey:
+      type: object
+      properties:
+        code: { type: string, description: "`KeyboardEvent.code`", example: KeyZ }
+        label: { type: string, example: Z }
+        offset: { type: integer, description: Semitones from the zone's C }
+    ChordKey:
+      type: object
+      properties:
+        code: { type: string, example: KeyA }
+        label: { type: string, example: A }
+        name: { type: string, enum: [major, minor, seventh] }
+        intervals: { type: array, items: { type: integer }, example: [0, 4, 7] }

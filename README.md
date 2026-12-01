@@ -375,6 +375,8 @@ npm run uploads:smoke  # upload feature against the real database (creates and r
 
 # 9. Available API
 
+**Interactive docs (Swagger UI):** `https://api.fiano.date/api/docs` (local: `http://localhost:5000/api/docs`). The OpenAPI 3.1 file is [`docs/openapi.yaml`](docs/openapi.yaml), also served as JSON at `/api/docs/openapi.json`. Click **Authorize** and paste the `accessToken` from register/login to try protected endpoints. Detailed Vietnamese notes: [`docs/api.md`](docs/api.md).
+
 ## Health Check
 
 ### GET `/`
@@ -837,7 +839,7 @@ Before modifying an existing API:
 4. Make sure your changes do not break existing APIs.
 5. Test the API before creating a Pull Request.
 
-If you add a new API, update the **Available API** section of this README.
+If you add a new API, update [`docs/openapi.yaml`](docs/openapi.yaml) (Swagger), [`docs/api.md`](docs/api.md) and the **Available API** section of this README. `npm test` fails when a route in the code is missing from `docs/openapi.yaml` or its auth level differs (`src/lib/openapi.test.js`).
 
 Technical notes (big changes such as Auth moving from raw `pg` to Prisma, conventions, common local errors) are in [`docs/NOTES.md`](docs/NOTES.md), and the dated change log is in [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Add an entry there when a change affects the rest of the team.
 
