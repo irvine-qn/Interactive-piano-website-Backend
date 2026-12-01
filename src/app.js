@@ -1,6 +1,8 @@
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
+const swaggerUi = require("swagger-ui-express");
+const { openapiSpec } = require("./lib/openapi");
 const { NODE_ENV, CORS_ORIGINS, TRUST_PROXY } = require("./config/env");
 const workspaceRoutes = require("./features/workspace/workspace.routes");
 const sheetsRoutes = require("./features/sheets/sheets.routes");
@@ -38,13 +40,23 @@ app.get("/", (req, res) => {
   });
 });
 
-app.use("/api/v1", workspaceRoutes);
-app.use("/api/v1", sheetsRoutes);
-app.use("/api/v1/auth", authRoutes);
-app.use("/api/v1", uploadsRoutes);
-app.use("/api/v1/users", usersRoutes);
+// Thứ tự mount quan trọng (route nào khớp trước). src/lib/openapi.test.js dùng danh sách này
+// để so route trong code với docs/openapi.yaml.
+const API_ROUTERS = [
+  ["/api/v1", workspaceRoutes],
+  ["/api/v1", sheetsRoutes],
+  ["/api/v1/auth", authRoutes],
+  ["/api/v1", uploadsRoutes],
+  ["/api/v1/users", usersRoutes],
+];
+for (const [prefix, router] of API_ROUTERS) app.use(prefix, router);
+
+// Tài liệu API: Swagger UI và bản JSON của docs/openapi.yaml
+app.get("/api/docs/openapi.json", (req, res) => res.json(openapiSpec));
+app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openapiSpec, { customSiteTitle: "Fiano API docs" }));
 
 app.use(notFoundHandler);
 app.use(errorHandler);
 
 module.exports = app;
+module.exports.API_ROUTERS = API_ROUTERS;

@@ -2,6 +2,8 @@
 
 Tài liệu các API đang có trong code Backend. Hướng dẫn cài đặt xem [README](../README.md).
 
+Bản tương tác (Swagger UI, thử gọi API ngay trên trình duyệt): `https://api.fiano.date/api/docs`, local `http://localhost:5000/api/docs`. Nguồn là [`openapi.yaml`](openapi.yaml). **Thêm hoặc đổi API thì sửa cả hai file**; `npm test` báo lỗi nếu route trong code thiếu trong `openapi.yaml` hoặc sai mức xác thực.
+
 ## Thông tin chung
 
 | Mục | Giá trị |
