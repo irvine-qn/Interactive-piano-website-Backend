@@ -5,6 +5,13 @@ Mục **Cần làm sau khi pull** là các lệnh phải chạy trên máy của
 
 ---
 
+## 2026-12-01 – Header bảo mật (helmet) và cập nhật thư viện
+
+- **Thư viện mới:** `helmet`. Mọi response có header bảo mật chuẩn (`X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `X-Frame-Options`...) và không còn `X-Powered-By: Express`. `Cross-Origin-Resource-Policy` đặt `cross-origin` để trang FE (domain khác) vẫn hiện được ảnh hồ sơ. Test: `src/app.test.js`.
+- `npm audit fix`: `cross-spawn` lên 7.1.2 (hết lỗi critical). Còn 3 lỗi high trong chuỗi `prisma` → `@prisma/config` → `effect`, chưa có bản vá cho Prisma 7 (chỉ ảnh hưởng Prisma CLI, không ảnh hưởng request).
+
+**Cần làm sau khi pull:** `npm install`.
+
 ## 2026-12-01 – CI bằng GitHub Actions
 
 - Thêm `.github/workflows/ci.yml`: mỗi PR và mỗi lần push vào `develop` / `main` chạy `npm ci`, `npm run lint`, `npm test` (Node 24). Kết quả hiện ở tab **Actions** và trên PR.
