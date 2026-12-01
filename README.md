@@ -779,7 +779,8 @@ Production secrets (`DATABASE_URL`, `JWT_SECRET`, `RESEND_API_KEY`) live only on
 * [x] Security headers (`helmet`), CORS allow-list for production
 * [x] API docs: OpenAPI 3.1 + Swagger UI (`/api/docs`)
 * [x] CI (GitHub Actions) and automatic deploy to Railway (Neon database)
-* [ ] Store uploaded files on a cloud service (Cloudinary planned; files are in PostgreSQL for now)
+* [ ] Admin role and moderation (`role` is stored in `users` and in the JWT but never checked; removing spam today means editing the database directly)
+* [ ] Store uploaded files on a cloud service (Cloudinary planned for profile images and MIDI files; files are in PostgreSQL for now)
 * [ ] Upload quota per account (WBS AU-04)
 * [ ] Separate saved collections / playlists (only likes exist)
 * [ ] Google login, change password, refresh tokens

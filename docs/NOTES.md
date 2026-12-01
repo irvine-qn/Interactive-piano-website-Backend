@@ -124,6 +124,7 @@ CI tự chạy lint và test (bước 4) trên mọi PR; các bước cần DB h
 ## 7. Việc còn mở
 
 - **Lưu file trên Cloud** (U-BE-12, AU-12): web đã deploy nhưng file MIDI gốc (`sheet_files`) và ảnh hồ sơ (`user_images`) vẫn nằm trong PostgreSQL. Dự kiến chuyển sang Cloudinary: thêm driver cho `fileStorage.js`, client vẫn chỉ dùng URL.
+- **Admin / kiểm duyệt** (để làm sau, đã thống nhất 2026-12-01): cột `role` có trong `users` và trong JWT nhưng **không chỗ nào kiểm tra**. Bài hoặc tài khoản phá hoại hiện chỉ xử lý được bằng SQL trên Neon (SQL Editor), nhớ kiểm tra đúng `id` trước khi chạy; xoá nhầm thì Neon Free khôi phục được trong 6 giờ.
 - **Bài đã lưu của người dùng**: tab *Saved collections* hiện đang là các bài đã thích (`GET /sheets/liked`); bộ sưu tập / playlist riêng chưa có, chưa phân công.
 - **Auth còn thiếu:** `POST /auth/google` (cần Google Client ID); thu hồi token đăng nhập sau khi đổi mật khẩu (AU-06); rate limit cho upload, `view`, `practice-sessions` (AU-03).
 - **Kết quả đánh giá code (2026-11-07):** AU-01 → AU-17 trong `TASK_DECOMPOSITION.md` (repo FrontEnd). Giới hạn CORS (`CORS_ORIGIN`, 2026-11-26) và header bảo mật `helmet` (2026-12-01) đã có, một phần AU-05. Đổi cấu hình `helmet` thì giữ `crossOriginResourcePolicy: cross-origin`, nếu không ảnh hồ sơ không hiện trên `fiano.date` (có test ở `src/app.test.js`). **Còn thiếu hạn mức upload (AU-04)**: web đã chạy công khai thì nên làm sớm. Rate limit mới có cho `/auth/*` (AU-03 làm một phần). Còn của AU-05: dừng server khi thiếu `JWT_SECRET`, giới hạn mật khẩu 72 byte.
