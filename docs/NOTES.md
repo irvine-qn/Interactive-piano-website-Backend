@@ -20,6 +20,8 @@ Hướng dẫn cài đặt, chạy server và tài liệu API nằm ở [README]
 | Bài đã lưu của người dùng | Chưa phân công | |
 | Xác thực email, quên / đặt lại mật khẩu (`features/auth/auth.repository.js`, `src/lib/mailer.js`, bảng `auth_tokens`) | **Quỳnh** | Thêm ngày 2026-11-20, giữ nguyên API `register` / `login` |
 | `src/app.js`, `src/server.js`, `src/config/env.js`, `src/common/*` | Cả hai | Chỉ sửa nếu không làm hỏng route của người kia |
+| Deploy và CI/CD (`.github/workflows/ci.yml`, cấu hình Railway / Neon / Resend), `helmet`, CORS | **Bình** | Tài khoản Railway, Neon, Resend, Cloudflare do Bình giữ. Railway App và secret của repo do Quỳnh (chủ tài khoản GitHub `irvine-qn`) cấp |
+| Tài liệu API `docs/openapi.yaml` (Swagger) | Cả hai | Ai thêm / đổi route thì sửa phần của route đó |
 
 > Phân công giữa **Nguyễn Thanh Bình** và **Nguyễn Thị Ngọc Quỳnh**. Khi đọc tài liệu này để làm việc, chỉ làm phần của người đang được giao; phần của người kia thì không sửa, cần đổi thì báo để người đó làm.
 
@@ -63,7 +65,7 @@ Trước đây sheet là file JSON đọc trực tiếp. Bây giờ bảng `shee
 - Prisma 7 **không tự chạy `prisma generate`** sau `migrate dev`, và **không tự seed** sau `migrate reset`. Repo đã có `postdb:migrate`/`postdb:deploy` để tự generate; sau `migrate reset` nhớ chạy `npm run db:seed`.
 - Gặp lời nhắc reset kèm *All data will be lost*: **không đồng ý**. Hầu hết trường hợp dùng `npm run db:deploy` hoặc `npx prisma migrate resolve --applied <tên_migration>` là đủ (README 6.3).
 - Khoá chính `users.id` là số tự tăng (`SERIAL`), còn `sheets.id` là slug chữ (`fur-elise`).
-- File MIDI gốc của bài upload (`sheet_files`) **chỉ đọc/ghi qua `src/lib/fileStorage.js`**, không gọi `prisma.sheetFile` trực tiếp: khi deploy sẽ chuyển sang Cloud.
+- File MIDI gốc của bài upload (`sheet_files`) **chỉ đọc/ghi qua `src/lib/fileStorage.js`**, không gọi `prisma.sheetFile` trực tiếp: sau này file sẽ chuyển sang Cloud (dự kiến Cloudinary) bằng một driver mới của `fileStorage.js`.
 - Token xác thực email và đặt lại mật khẩu **chỉ lưu mã băm** (`auth_tokens.token_hash`). Đánh dấu đã dùng và cập nhật user nằm trong **cùng một transaction** (`useToken` ở `auth.repository.js`): đừng tách ra, hai request cùng token có thể cùng thành công.
 - Gửi email **chỉ qua `src/lib/mailer.js`**. Chưa có `RESEND_API_KEY` lẫn `SMTP_HOST` thì email (kèm link đặt lại mật khẩu) in ra console, nên đừng để log server lộ ra ngoài khi chạy thử với dữ liệu thật.
 - Truy vấn bài theo người xem **luôn dùng `visibleTo(userId)`** (`sheets.repository.js`). Đừng tự viết `{ uploaderId: userId }`: khách có `userId` là `undefined` và Prisma coi `undefined` là *không lọc*, lộ mọi bài `PRIVATE`. API mới đọc bài theo id thì gắn `optionalAuth` để người upload mở được bài `PRIVATE` của mình.
@@ -100,8 +102,9 @@ Mỗi nốt: `{ midi, name, time, duration, velocity, hand }`.
 
 ## 5. Production (Railway + Neon)
 
-- **Merge vào `main` là deploy.** Railway build lại và chạy `npm run db:deploy` (pre-deploy) trên **DB thật ở Neon**. Migration mới phải chạy thử ở local trước; migration lỗi thì bản mới không được deploy. Tự deploy chỉ chạy khi Railway App đã được cài trên tài khoản GitHub `irvine-qn` (chủ repo cài); chưa có thì phải bấm Redeploy trên Railway.
-- **CI** (`.github/workflows/ci.yml`): mỗi PR và mỗi lần push vào `develop` / `main` chạy `npm ci`, `npm run lint`, `npm test` trên GitHub Actions (Node 24). PR có dấu ❌ thì sửa trước khi merge. Bật "Wait for CI" trên Railway để chỉ deploy commit đã qua CI.
+- **Merge vào `main` là deploy.** Railway tự build lại (Railway App đã cài trên tài khoản GitHub `irvine-qn`, chỉ cho repo này) và chạy `npm run db:deploy` (pre-deploy) trên **DB thật ở Neon**. Migration mới phải chạy thử ở local trước; migration lỗi hoặc health check `GET /` lỗi thì bản cũ vẫn chạy.
+- **CI** (`.github/workflows/ci.yml`): mỗi PR và mỗi lần push vào `develop` / `main` chạy `npm ci`, `npm run lint`, `npm test` trên GitHub Actions (Node 24). **Railway không chờ CI** (không có tuỳ chọn "Wait for CI"), nên chỉ merge vào `main` qua PR đã có dấu ✅.
+- Gỡ hoặc đổi Railway App (GitHub › Settings › Applications của `irvine-qn`) thì mất tự deploy; khi đó vào Railway › Settings › Source để nối lại nhánh `main`.
 - **Không chạy `db:migrate`, `migrate reset` hay script thử (`uploads:smoke`, `auth-regression`) với `DATABASE_URL` của Neon.** Cần thao tác trên Neon thì đặt biến tạm trong một cửa sổ terminal, làm xong xoá ngay; đừng sửa `.env`.
 - **Biến môi trường production chỉ đặt trên dashboard Railway**, không commit. Railway (Railpack) **tự đặt `NODE_ENV=production`**, nên production bắt buộc có `CORS_ORIGIN` và `RESEND_API_KEY` (hoặc `SMTP_HOST`), nếu không server dừng ngay lúc khởi động. Cần `TRUST_PROXY=1` để rate limit tính theo từng người dùng.
 - `DATABASE_URL` trên Railway dùng kết nối **direct** của Neon (host không có `-pooler`): `prisma migrate` cần kết nối direct, và app chỉ chạy 1 instance.
@@ -120,8 +123,9 @@ CI tự chạy lint và test (bước 4) trên mọi PR; các bước cần DB h
 
 ## 7. Việc còn mở
 
-- **Upload MIDI**: Backend xong. Còn lưu file trên Cloud khi deploy (U-BE-12: thêm driver cho `fileStorage.js`, dùng chung dịch vụ với ảnh hồ sơ, cần thống nhất dịch vụ).
-- **Ảnh hồ sơ:** đang tạm lưu trong PostgreSQL (`user_images`), client chỉ dùng URL. Khi deploy chuyển sang Cloud.
-- **Bài đã lưu của người dùng**: chưa phân công.
+- **Lưu file trên Cloud** (U-BE-12, AU-12): web đã deploy nhưng file MIDI gốc (`sheet_files`) và ảnh hồ sơ (`user_images`) vẫn nằm trong PostgreSQL. Dự kiến chuyển sang Cloudinary: thêm driver cho `fileStorage.js`, client vẫn chỉ dùng URL.
+- **Bài đã lưu của người dùng**: tab *Saved collections* hiện đang là các bài đã thích (`GET /sheets/liked`); bộ sưu tập / playlist riêng chưa có, chưa phân công.
 - **Auth còn thiếu:** `POST /auth/google` (cần Google Client ID); thu hồi token đăng nhập sau khi đổi mật khẩu (AU-06); rate limit cho upload, `view`, `practice-sessions` (AU-03).
-- **Kết quả đánh giá code (2026-11-07):** AU-01 → AU-17 trong `TASK_DECOMPOSITION.md` (repo FrontEnd). Giới hạn CORS (`CORS_ORIGIN`, 2026-11-26) và header bảo mật `helmet` (2026-12-01) đã có, một phần AU-05. Đổi cấu hình `helmet` thì giữ `crossOriginResourcePolicy: cross-origin`, nếu không ảnh hồ sơ không hiện trên `fiano.date` (có test ở `src/app.test.js`). **Còn thiếu hạn mức upload (AU-04)**: web đã chạy công khai thì nên làm sớm. Rate limit mới có cho `/auth/*` (AU-03 làm một phần).
+- **Kết quả đánh giá code (2026-11-07):** AU-01 → AU-17 trong `TASK_DECOMPOSITION.md` (repo FrontEnd). Giới hạn CORS (`CORS_ORIGIN`, 2026-11-26) và header bảo mật `helmet` (2026-12-01) đã có, một phần AU-05. Đổi cấu hình `helmet` thì giữ `crossOriginResourcePolicy: cross-origin`, nếu không ảnh hồ sơ không hiện trên `fiano.date` (có test ở `src/app.test.js`). **Còn thiếu hạn mức upload (AU-04)**: web đã chạy công khai thì nên làm sớm. Rate limit mới có cho `/auth/*` (AU-03 làm một phần). Còn của AU-05: dừng server khi thiếu `JWT_SECRET`, giới hạn mật khẩu 72 byte.
+- **Thư viện:** `npm audit` còn 3 lỗi high trong chuỗi `prisma` → `@prisma/config` → `effect` (chỉ ở Prisma CLI). Prisma 7 chưa có bản vá; đừng làm theo gợi ý `npm audit fix --force` (hạ xuống Prisma 6). `file-type` khai báo nhưng không dùng (AU-10).
+- **Log production:** Railway log cảnh báo `sslmode` của `pg`; đổi `sslmode=require` thành `sslmode=verify-full` trong `DATABASE_URL` trên Railway để hết cảnh báo.

@@ -1,80 +1,58 @@
 # Piano Web - Backend
 
-Backend API for the Interactive Piano Web project.
+Backend API for the Interactive Piano Web project (Fiano).
 
 This project is built with **Node.js + Express.js**.
+
+| | |
+| --- | --- |
+| Production API | `https://api.fiano.date` (base path `/api/v1`) |
+| API docs (Swagger UI) | `https://api.fiano.date/api/docs` (local: `http://localhost:5000/api/docs`) |
+| Frontend | `https://fiano.date` |
+| Hosting | Railway (Singapore), database on Neon (PostgreSQL 16, Singapore). See [section 16](#16-deployment-and-cicd) |
 
 ---
 
 ## 1. Tech Stack
 
-* Node.js
-* Express.js
-* CORS
-* dotenv
-* PostgreSQL 16 (Docker for local development)
+* Node.js 24 + Express 5
+* PostgreSQL 16 (Docker for local development, Neon in production)
 * Prisma ORM 7 (`prisma-client-js` + `@prisma/adapter-pg`)
-* JWT authentication (`jsonwebtoken`) + password hashing (`bcryptjs`)
+* JWT authentication (`jsonwebtoken`) + password hashing (`bcryptjs`), rate limit (`express-rate-limit`)
+* Security headers (`helmet`), CORS (`cors`)
+* File upload (`multer`), MIDI parsing (`@tonejs/midi`), image processing (`sharp`)
+* Email: Resend HTTP API in production, Nodemailer (SMTP) as an alternative
+* API docs: OpenAPI 3.1 (`docs/openapi.yaml`) shown with `swagger-ui-express`
+* Tests: `node:test`; lint: ESLint 9; CI: GitHub Actions
 
 ---
 
 ## 2. Project Structure
 
 ```text
-piano-backend/
+Interactive-piano-website-Backend/
 │
-├── public/
+├── .github/workflows/ci.yml   # CI: npm ci, lint, test on every PR and push to develop/main
 ├── src/
-│   ├── config/
-│   │   └── env.js
-│   │
+│   ├── server.js              # Starts the HTTP server, graceful shutdown
+│   ├── app.js                 # Express app: helmet, CORS, routes (API_ROUTERS), Swagger, errors
+│   ├── config/env.js
 │   ├── common/
-│   │   ├── constants/
-│   │   │   ├── auth.constants.js
-│   │   │   ├── piano.constants.js
-│   │   │   └── sheet.constants.js
-│   │   ├── exceptions/
-│   │   ├── middlewares/
-│   │   └── utils/
-│   │
-│   ├── features/
-│   │   ├── auth/
-│   │   │   ├── auth.controller.js
-│   │   │   ├── auth.routes.js
-│   │   │   ├── auth.schema.js
-│   │   │   └── auth.service.js
-│   │   ├── users/
-│   │   │   └── users.repository.js
-│   │   ├── uploads/
-│   │   │   ├── midiToSheet.js
-│   │   │   ├── sheetId.js
-│   │   │   ├── sheetSuggestions.js
-│   │   │   ├── uploads.controller.js
-│   │   │   ├── uploads.repository.js
-│   │   │   ├── uploads.routes.js
-│   │   │   ├── uploads.schema.js
-│   │   │   └── uploads.service.js
-│   │   ├── collections/
-│   │   ├── workspace/
-│   │   │   ├── workspace.controller.js
-│   │   │   ├── workspace.service.js
-│   │   │   └── workspace.routes.js
-│   │   └── sheets/
-│   │       ├── sheets.repository.js
-│   │       ├── sheets.schema.js
-│   │       ├── sheets.controller.js
-│   │       ├── sheets.service.js
-│   │       └── sheets.routes.js
-│   │
-│   ├── data/
-│   │   └── sheets/
-│   │
+│   │   ├── constants/         # auth, piano, profile, sheet constants
+│   │   ├── exceptions/        # ApiError
+│   │   └── middlewares/       # auth, error, upload (MIDI), image
+│   ├── features/              # routes -> controller -> schema -> service -> repository
+│   │   ├── auth/              # register, login, email verification, password reset
+│   │   ├── users/             # current user, profile, profile images
+│   │   ├── sheets/            # library, sheet detail, score, likes, views, practice sessions
+│   │   ├── uploads/           # MIDI analyze/create/edit/delete, MIDI engine (midiToSheet.js)
+│   │   └── workspace/         # piano configuration for the Home page
 │   ├── lib/
-│   │   ├── prisma.js
-│   │   └── fileStorage.js
-│   ├── types/
-│   ├── app.js
-│   └── server.js
+│   │   ├── prisma.js          # shared Prisma client
+│   │   ├── fileStorage.js     # original MIDI files (FILE_STORAGE)
+│   │   ├── mailer.js          # Resend / SMTP / console
+│   │   └── openapi.js         # loads docs/openapi.yaml for Swagger UI
+│   └── data/sheets/           # sample sheets (MIDI, catalog, note JSON) for db:seed
 │
 ├── prisma/
 │   ├── schema.prisma
@@ -88,52 +66,50 @@ piano-backend/
 │   └── uploads-smoke.mjs       # npm run uploads:smoke (upload feature on the real database)
 │
 ├── docs/
+│   ├── openapi.yaml            # API spec (OpenAPI 3.1), shown at /api/docs
+│   ├── api.md                  # API details in Vietnamese
 │   ├── NOTES.md                # Technical notes for the team
 │   └── CHANGELOG.md            # Dated log of important changes
 │
-├── .env
+├── .env                        # local only, not committed
 ├── .env.example
-├── .gitignore
-├── docker-compose.yml
+├── docker-compose.yml          # local PostgreSQL
+├── eslint.config.js
 ├── prisma.config.js
-├── package-lock.json
-├── package.json
+├── package.json / package-lock.json
 └── README.md
 ```
+
+Test files (`*.test.js`) sit next to the code they test.
 
 ### Folder Description
 
 | Folder/File                  | Description                                                        |
 | ---------------------------- | ------------------------------------------------------------------ |
 | `src/server.js`              | Main entry point, starts the server                                |
-| `src/app.js`                 | Creates the Express app, registers middleware and routes           |
-| `src/config/`                | System configuration (environment variables, database, CORS)       |
-| `src/common/constants/`      | Shared constants (piano note range, BPM limits, keyboard mapping, sheet difficulties, pagination) |
-| `src/common/exceptions/`     | Custom error classes                                               |
-| `src/common/middlewares/`    | Shared middleware (authentication, rate limit, error handler)      |
-| `src/common/utils/`          | Shared helper functions                                            |
-| `src/features/<feature>/`    | One folder per feature: routes, controller, service, model         |
+| `src/app.js`                 | Creates the Express app: production checks, `trust proxy`, `helmet`, CORS, routes, Swagger UI, error handler |
+| `src/config/env.js`          | Reads environment variables                                        |
+| `src/common/constants/`      | Shared constants (piano note range, BPM limits, keyboard mapping, auth limits, profile fields, sheet difficulties) |
+| `src/common/exceptions/`     | `ApiError` (HTTP status + error code)                              |
+| `src/common/middlewares/`    | Authentication, error handler, MIDI upload, image upload           |
+| `src/features/<feature>/`    | One folder per feature: routes, controller, schema (validation), service, repository |
 | `src/features/workspace/`    | Virtual piano configuration for the Home page (`/api/v1/piano`, `/api/v1/frequencies`) |
-| `src/features/sheets/`       | Sheet data for the Library and Workspace pages (`/api/v1/sheets`)  |
-| `src/features/auth/`         | Register / login, password hashing, JWT (`/api/v1/auth`)           |
-| `src/features/users/`        | `users` table access through Prisma (`users.repository.js`)        |
-| `src/features/uploads/`      | MIDI to sheet engine (`midiToSheet.js`), shared by the seed tool and the upload feature |
+| `src/features/sheets/`       | Library, sheet detail, score, likes, views, practice history (`/api/v1/sheets`) |
+| `src/features/auth/`         | Register, login, email verification, password reset (`/api/v1/auth`) |
+| `src/features/users/`        | Current user, profile and profile images (`/api/v1/users`)         |
+| `src/features/uploads/`      | MIDI upload and the MIDI to sheet engine (`midiToSheet.js`), shared with the seed tool |
 | `src/data/sheets/`           | Sample sheet source data (MIDI, catalog, note JSON) loaded by `npm run db:seed` |
-| `src/lib/`                   | Third-party integrations (storage, mailer, cache)                  |
 | `src/lib/prisma.js`          | Shared Prisma client (connects through the `pg` driver adapter)    |
 | `src/lib/fileStorage.js`     | Saves original MIDI files of uploaded sheets (`FILE_STORAGE`, now PostgreSQL table `sheet_files`) |
+| `src/lib/mailer.js`          | Sends email: Resend if `RESEND_API_KEY`, else SMTP if `SMTP_HOST`, else prints to the console |
+| `src/lib/openapi.js`         | Loads `docs/openapi.yaml` for Swagger UI                           |
 | `prisma/schema.prisma`       | Database models                                                    |
 | `prisma/migrations/`         | Migration history (one migration per schema change)                |
 | `prisma.config.js`           | Prisma CLI config (schema path, migrations path, `DATABASE_URL`)   |
-| `src/types/`                 | Shared type definitions                                            |
-| `.env`                       | Environment variables (local only, not committed)                  |
-| `.env.example`               | Template for `.env`                                                |
+| `docs/openapi.yaml`          | API spec; keep it in sync with the routes (checked by `npm test`)  |
+| `.github/workflows/ci.yml`   | GitHub Actions CI                                                  |
+| `.env` / `.env.example`      | Environment variables (local only) / template                      |
 | `docker-compose.yml`         | Local PostgreSQL container                                         |
-| `.gitignore`                 | Files ignored by Git                                               |
-| `package.json`               | Project information and dependencies                               |
-| `package-lock.json`          | Locks dependency versions                                          |
-
-> Folders without files (for example `features/collections/`, `types/`) are not tracked by Git until a file is added to them.
 
 ---
 
@@ -141,7 +117,7 @@ piano-backend/
 
 Before running the project, make sure you have:
 
-* Node.js
+* Node.js 24 (the version used by CI and Railway; Prisma 7 needs 20.19+, 22.12+ or 24+)
 * npm
 * Git
 * Docker Desktop (runs the local PostgreSQL database)
@@ -162,13 +138,13 @@ docker compose version
 Clone the repository:
 
 ```bash
-git clone <REPOSITORY_URL>
+git clone https://github.com/irvine-qn/Interactive-piano-website-Backend.git
 ```
 
 Move into the backend directory:
 
 ```bash
-cd piano-backend
+cd Interactive-piano-website-Backend
 ```
 
 ---
@@ -229,7 +205,7 @@ MAIL_FROM=Fiano <no-reply@fiano.local>
 
 > Do not commit `.env` to GitHub because it may contain sensitive information. Set `JWT_SECRET` to your own long random string (it signs login tokens).
 
-`FILE_STORAGE` chooses where original MIDI files of uploaded sheets are stored (`src/lib/fileStorage.js`). Only `postgres` (table `sheet_files`) exists for now; a cloud option will be added for deployment.
+`FILE_STORAGE` chooses where original MIDI files of uploaded sheets are stored (`src/lib/fileStorage.js`). Only `postgres` (table `sheet_files`) exists for now, also in production; moving MIDI files and profile images to Cloudinary is planned.
 
 `APP_URL` is the Frontend address used in email links.
 
@@ -367,9 +343,12 @@ Expected response:
 Automated tests:
 
 ```bash
-npm test               # unit and HTTP tests, no database needed
+npm test               # unit and HTTP tests, no database needed (82 tests; also run by CI on every PR)
+npm run lint           # ESLint
 npm run uploads:smoke  # upload feature against the real database (creates and removes temporary users and sheets)
 ```
+
+API docs while the server runs: `http://localhost:5000/api/docs`.
 
 ---
 
@@ -559,13 +538,25 @@ Returns `401 UNAUTHORIZED` without a valid token and `404 SHEET_NOT_FOUND` if th
 
 ### POST `/api/v1/sheets/:id/view`
 
-Add one view to a sheet (no auth, no request body). The increment is atomic, so concurrent requests are all counted. Returns the new total:
+Add one view to a sheet (token optional, needed only for the uploader's own `PRIVATE` sheet; no request body). The increment is atomic, so concurrent requests are all counted. Returns the new total:
 
 ```json
 { "views": 45201 }
 ```
 
 Returns `404 SHEET_NOT_FOUND` if the sheet does not exist. The Workspace page calls this once when a sheet is opened.
+
+### Other sheet and user endpoints
+
+| Method | Route | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/api/v1/sheets/liked` | Required | Sheets the user liked (same query and shape as `GET /sheets`) |
+| GET | `/api/v1/sheets/practice-history` | Required | The user's practice sessions, newest first (`page`, `pageSize`) |
+| POST | `/api/v1/sheets/:id/practice-sessions` | Required | Save one session `{ noteCount, durationSec }` (fewer than 5 notes are not saved) |
+| GET | `/api/v1/users/me` | Required | Current user |
+| PUT | `/api/v1/users/profile` | Required | Update display name, bio, city, country, Instagram, level, favourites |
+
+Request and response details for every endpoint: Swagger UI (`/api/docs`) or [`docs/api.md`](docs/api.md).
 
 ## Auth
 
@@ -602,7 +593,8 @@ Response `201`:
     "displayName": "Minh Quan",
     "role": "user",
     "isVerified": false,
-    "createdAt": "2026-11-04T09:33:41.615Z"
+    "createdAt": "2026-11-04T09:33:41.615Z",
+    "...": "profile fields (bio, city, level, avatarUrl...), see Swagger"
   }
 }
 ```
@@ -679,50 +671,54 @@ All errors use `{ "error": { "code", "message", "details?" } }`:
 | --- | --- | --- |
 | 400 | `INVALID_JSON` | Request body is not valid JSON |
 | 400 | `FILE_REQUIRED` / `UNEXPECTED_FILE` / `INVALID_UPLOAD` | Upload without a file, with several files or a wrong field name, or a broken multipart request |
+| 400 | `INVALID_TOKEN` | Email verification / password reset link is wrong, used or expired |
 | 401 | `UNAUTHORIZED` | Missing or invalid token on a protected route |
 | 401 | `INVALID_CREDENTIALS` | Login with a wrong username/email or password |
-| 404 | `SHEET_NOT_FOUND` | Sheet id does not exist |
-| 404 | `USER_NOT_FOUND` | User id does not exist (`/users/:id/sheets`) |
+| 403 | `EMAIL_NOT_VERIFIED` | Forgot password for an account whose email is not verified |
+| 404 | `SHEET_NOT_FOUND` | Sheet id does not exist, or it is another user's `PRIVATE` sheet |
+| 404 | `USER_NOT_FOUND` | User id does not exist (`/users/:id/sheets`, `/auth/verify-email/resend`) |
+| 404 | `IMAGE_NOT_FOUND` | No such profile image, or `kind` is not `avatar` / `background` |
 | 404 | `NOT_FOUND` | Route does not exist (also wrong HTTP method) |
 | 409 | `USERNAME_TAKEN` / `EMAIL_TAKEN` | Register with an existing username / email |
+| 409 | `ALREADY_VERIFIED` | Resend verification for an already verified email |
 | 409 | `SHEET_ID_TAKEN` | Could not pick a free id for a new sheet (many uploads with the same title at once), retry |
-| 413 | `FILE_TOO_LARGE` | Uploaded file is larger than 1 MB |
-| 415 | `UNSUPPORTED_FILE` | Uploaded file is not a MIDI file |
+| 413 | `FILE_TOO_LARGE` | MIDI larger than 1 MB, image larger than 5 MB |
+| 415 | `UNSUPPORTED_FILE` / `UNSUPPORTED_IMAGE` | Uploaded file is not a MIDI file / not a readable image |
 | 422 | `VALIDATION_FAILED` | Invalid query parameter or request body |
 | 422 | `INVALID_MIDI` / `INVALID_TRACKS` / `NO_NOTES` / `MIDI_TOO_LARGE` | Damaged MIDI file, wrong track selection, no playable notes, more than 20 000 notes or 20 minutes |
+| 429 | `TOO_MANY_REQUESTS` | More than 20 requests in 15 minutes from one IP on an `/auth/*` route |
 | 500 | `INTERNAL_ERROR` | Unexpected server error (e.g. database is down) |
 
 ---
 
 # 10. Development Workflow
 
+Branches: `develop` is the working branch, `main` is production (**every merge into `main` is deployed automatically**, see section 16).
+
 Before starting work:
 
 ```bash
-git pull origin main
+git checkout develop
+git pull origin develop
 ```
 
-Create a new branch:
+Create a new branch from `develop`:
 
 ```bash
-git checkout -b feature/your-feature-name
+git checkout -b your-feature-name
 ```
 
-Example:
-
-```bash
-git checkout -b feature/login
-```
-
-After making changes:
+After making changes (run `npm run lint` and `npm test` first):
 
 ```bash
 git add .
-git commit -m "feat: add login API"
-git push origin feature/login
+git commit -m "feat(scope): short description"
+git push -u origin your-feature-name
 ```
 
-Then create a Pull Request on GitHub.
+Then create a Pull Request into `develop`. GitHub Actions runs lint and tests on the PR; merge only when the check is green. To release, open a Pull Request from `develop` into `main`.
+
+Commit messages follow Conventional Commits (`feat`, `fix`, `docs`, `test`, `ci`, `chore`, `refactor`), in English.
 
 ---
 
@@ -745,12 +741,17 @@ package-lock.json
 src/
 scripts/
 prisma/              (schema, migrations, seed)
+docs/                (openapi.yaml, api.md, NOTES.md, CHANGELOG.md)
+.github/workflows/   (CI)
 prisma.config.js
+eslint.config.js
 docker-compose.yml
 .env.example
 README.md
 .gitignore
 ```
+
+Production secrets (`DATABASE_URL`, `JWT_SECRET`, `RESEND_API_KEY`) live only on the Railway dashboard, never in Git.
 
 ---
 
@@ -770,9 +771,18 @@ README.md
 * [x] Register API
 * [x] Login API
 * [x] JWT authentication (token issued on register/login)
+* [x] Email verification and password reset (Resend in production)
+* [x] Rate limit on `/auth/*`
 * [x] Music sheet upload (MIDI): analyze, create, private / public, my uploads, edit, delete
-* [ ] Store uploaded files on a cloud service (at deploy time)
-* [ ] User's saved music sheets
+* [x] Likes (shown as "Saved collections" on the profile), views, practice history
+* [x] User profile and profile images
+* [x] Security headers (`helmet`), CORS allow-list for production
+* [x] API docs: OpenAPI 3.1 + Swagger UI (`/api/docs`)
+* [x] CI (GitHub Actions) and automatic deploy to Railway (Neon database)
+* [ ] Store uploaded files on a cloud service (Cloudinary planned; files are in PostgreSQL for now)
+* [ ] Upload quota per account (WBS AU-04)
+* [ ] Separate saved collections / playlists (only likes exist)
+* [ ] Google login, change password, refresh tokens
 
 ### Frontend
 
@@ -897,9 +907,31 @@ npm run db:studio           # browse data in the browser
 npm run sheets:build        # regenerate sheet JSON from MIDI (src/data/sheets/catalog.json)
 ```
 
-Tests:
+Tests and checks:
 
 ```bash
 npm test                    # unit and HTTP tests (no database)
+npm run lint                # ESLint
 npm run uploads:smoke       # upload feature against the real database
 ```
+
+API docs: `http://localhost:5000/api/docs` (local), `https://api.fiano.date/api/docs` (production).
+
+---
+
+# 16. Deployment and CI/CD
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| API | Railway (Hobby plan, region Singapore), domain `api.fiano.date` | Node 24 (`RAILPACK_NODE_VERSION=24`), start `npm start`, health check `GET /` |
+| Database | Neon (Free plan, PostgreSQL 16, Singapore) | Railway uses the **direct** (non-pooler) connection string |
+| Email | Resend, sender `no-reply@fiano.date` | Railway Hobby blocks SMTP |
+| Frontend | Cloudflare Workers, `fiano.date` | Separate repository |
+
+**CI:** `.github/workflows/ci.yml` runs `npm ci`, `npm run lint` and `npm test` on every Pull Request and on pushes to `develop` / `main`.
+
+**CD:** Railway redeploys automatically on every push to `main`. Before starting the new version it runs `npm run db:deploy` (Prisma migrations on Neon); if a migration fails, or the health check fails, the old version keeps running.
+
+**Production variables** (set on the Railway dashboard): `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `FILE_STORAGE`, `APP_URL=https://fiano.date`, `CORS_ORIGIN` (Frontend domains), `TRUST_PROXY=1`, `RESEND_API_KEY`, `MAIL_FROM`. Railway sets `NODE_ENV=production`, so missing `CORS_ORIGIN` or mail settings stop the server at startup.
+
+Cautions for production (migrations, Neon limits, test scripts) are in [`docs/NOTES.md`](docs/NOTES.md) §5.
