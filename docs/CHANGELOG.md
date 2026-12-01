@@ -5,6 +5,13 @@ Mục **Cần làm sau khi pull** là các lệnh phải chạy trên máy của
 
 ---
 
+## 2026-12-01 – Tự deploy khi merge vào `main`
+
+- **Production:** `https://api.fiano.date` (Railway, Singapore), DB Neon (PostgreSQL 16, Singapore), email qua Resend. Web chạy từ 2026-11-26.
+- **Merge vào `main` là deploy:** Railway tự build, chạy `npm run db:deploy` trên DB thật rồi khởi động bản mới. Railway không chờ CI, nên chỉ merge PR đã có dấu ✅. Chi tiết: README mục 16, NOTES mục 5.
+
+**Cần làm sau khi pull:** không có. Từ giờ làm việc trên nhánh tính năng → PR vào `develop` → PR `develop` → `main`.
+
 ## 2026-12-01 – Tài liệu API Swagger (OpenAPI)
 
 - **Swagger UI** ở `/api/docs` (production: `https://api.fiano.date/api/docs`), bản JSON ở `/api/docs/openapi.json`. Nguồn: `docs/openapi.yaml` (OpenAPI 3.1, 29 thao tác = 28 route + `GET /`).
@@ -39,7 +46,7 @@ Mục **Cần làm sau khi pull** là các lệnh phải chạy trên máy của
 ## 2026-11-20 – Xác thực email, quên mật khẩu, rate limit và lint
 
 - **API mới** (chi tiết `docs/api.md` › Auth): `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/verify-email`, `POST /auth/verify-email/resend` (cần đăng nhập). Đăng ký thành công thì tự gửi email xác thực.
-- **Quên mật khẩu** chỉ gửi cho tài khoản đã xác thực email, chưa xác thực trả `403 EMAIL_NOT_VERIFIED` (`README_main.md` mục 3.5). Link đặt lại hạn 30 phút, link xác thực hạn 24 giờ, mỗi link dùng một lần.
+- **Quên mật khẩu** chỉ gửi cho tài khoản đã xác thực email, chưa xác thực trả `403 EMAIL_NOT_VERIFIED` (tài liệu thiết kế chung `Tài liệu tổng hợp Web app.md` mục 3.5). Link đặt lại hạn 30 phút, link xác thực hạn 24 giờ, mỗi link dùng một lần.
 - **Database:** migration `add_auth_tokens` (bảng `auth_tokens`, enum `AuthTokenType`). Chỉ lưu mã băm SHA-256 của token. Chỉ thêm bảng, dữ liệu cũ giữ nguyên.
 - **Gửi email:** `src/lib/mailer.js` (Nodemailer). Biến môi trường mới: `APP_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (xem `.env.example`). Để trống `SMTP_HOST` thì email được in ra console. `NODE_ENV=production` mà thiếu `SMTP_HOST` thì server không khởi động.
 - **Rate limit** (`express-rate-limit`): mọi route `/auth/*` tối đa 20 request / 15 phút / IP, vượt thì `429 TOO_MANY_REQUESTS`.

@@ -8,12 +8,14 @@ Bản tương tác (Swagger UI, thử gọi API ngay trên trình duyệt): `htt
 
 | Mục | Giá trị |
 | --- | --- |
+| Base URL (production) | `https://api.fiano.date/api/v1` |
 | Base URL (local) | `http://localhost:5000/api/v1` |
 | Định dạng | JSON |
 | Xác thực | `Authorization: Bearer <accessToken>` |
-| Thời hạn token | Theo biến môi trường `JWT_EXPIRES_IN` |
+| Thời hạn token | Theo biến môi trường `JWT_EXPIRES_IN` (production `7d`) |
+| CORS | Production chỉ nhận request từ trình duyệt ở các domain trong `CORS_ORIGIN` (`https://fiano.date`, `https://www.fiano.date`); local cho mọi domain |
 
-Riêng kiểm tra server nằm ngoài Base URL: `GET http://localhost:5000/` trả `{ "message": "Piano Backend is running!" }`.
+Riêng kiểm tra server nằm ngoài Base URL: `GET /` (vd `https://api.fiano.date/`) trả `{ "message": "Piano Backend is running!" }`.
 
 ### Mức xác thực
 
@@ -173,7 +175,7 @@ Mọi route `/auth/*` giới hạn **20 request trong 15 phút cho mỗi IP**, �
 - Link trong email trỏ về Frontend: `${APP_URL}/verify-email?token=...` và `${APP_URL}/reset-password?token=...`.
 - Token ngẫu nhiên 32 byte, DB chỉ lưu mã băm SHA-256 (bảng `auth_tokens`). Mỗi token **dùng một lần**; tạo token mới cùng loại thì token cũ mất hiệu lực.
 - Hạn: xác thực email **24 giờ**, đặt lại mật khẩu **30 phút** (`auth.constants.js`).
-- Chưa cấu hình SMTP thì nội dung email được in ra console của server (chỉ để thử local).
+- Email gửi qua Resend (production, từ `no-reply@fiano.date`) hoặc SMTP. Chưa cấu hình cả hai thì nội dung email được in ra console của server (chỉ để thử local).
 
 ### POST `/auth/forgot-password`
 
@@ -187,7 +189,7 @@ Mọi route `/auth/*` giới hạn **20 request trong 15 phút cho mỗi IP**, �
 { "message": "If this email is registered, a password reset link has been sent." }
 ```
 
-**Lỗi:** `403 EMAIL_NOT_VERIFIED` (tài khoản có thật nhưng chưa xác thực email, `README_main.md` mục 3.5), `422 VALIDATION_FAILED`, `429 TOO_MANY_REQUESTS`.
+**Lỗi:** `403 EMAIL_NOT_VERIFIED` (tài khoản có thật nhưng chưa xác thực email, theo tài liệu thiết kế chung `Tài liệu tổng hợp Web app.md` mục 3.5), `422 VALIDATION_FAILED`, `429 TOO_MANY_REQUESTS`.
 
 ### POST `/auth/reset-password`
 
